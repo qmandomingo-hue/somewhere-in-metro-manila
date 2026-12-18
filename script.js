@@ -1,6 +1,6 @@
 const APP_ASSETS = {
-  logo: "assets/logo.png", 
-  bg: "assets/bg.png" 
+  logo: "assets/logo.png",
+  bg: "assets/bg.png"
 };
 
 const CATEGORIES = {
@@ -30,9 +30,9 @@ const DESTINATIONS = [
       { name: "Aseana City", dist: "3.1 km" },
       { name: "Entertainment City", dist: "3.6 km" }
     ],
-    mainPhoto: "assets/wetland-main.jpg", 
+    mainPhoto: "assets/wetland-main.jpg",
     gallery: [
-      "assets/wetland-1.jpeg", 
+      "assets/wetland-1.jpeg",
       "assets/wetland-2.jpg",
       "assets/wetland-3.jpg"
     ]
@@ -56,10 +56,10 @@ const DESTINATIONS = [
       { name: "Fairview Terraces", dist: "2.9 km" },
       { name: "SM City Fairview", dist: "3.2 km" }
     ],
-    mainPhoto: "assets/lamesa-main.png", 
+    mainPhoto: "assets/lamesa-main.png",
     gallery: [
-      "assets/lamesa-1.png", 
-      "assets/lamesa-2.png", 
+      "assets/lamesa-1.png",
+      "assets/lamesa-2.png",
       "assets/lamesa-3.png"
     ]
   },
@@ -84,7 +84,7 @@ const DESTINATIONS = [
     ],
     mainPhoto: "assets/baywalk-main.jpg",
     gallery: [
-      "assets/baywalk-1.jpg", 
+      "assets/baywalk-1.jpg",
       "assets/baywalk-2.jpeg",
       "assets/baywalk-3.jpg"
     ]
@@ -110,7 +110,7 @@ const DESTINATIONS = [
     ],
     mainPhoto: "assets/intramuros-main.jpg",
     gallery: [
-      "assets/intramuros-1.jpg", 
+      "assets/intramuros-1.jpg",
       "assets/intramuros-2.jpg",
       "assets/intramuros-3.jpg"
     ]
@@ -134,10 +134,10 @@ const DESTINATIONS = [
       { name: "Pasig City Hall", dist: "2.3 km" },
       { name: "C5 – Ortigas Junction", dist: "2.8 km" }
     ],
-    mainPhoto: "assets/maybunga-main.jpg", 
+    mainPhoto: "assets/maybunga-main.jpg",
     gallery: [
       "assets/maybunga-1.jpeg",
-      "assets/maybunga-2.jpg", 
+      "assets/maybunga-2.jpg",
       "assets/maybunga-3.jpg"
     ]
   },
@@ -160,11 +160,11 @@ const DESTINATIONS = [
       { name: "MOA Arena", dist: "0.4 km" },
       { name: "IKEA Pasay City", dist: "0.6 km" }
     ],
-    mainPhoto: "assets/moa-main.jpg", 
+    mainPhoto: "assets/moa-main.jpg",
     gallery: [
       "assets/moa-1.jpg",
       "assets/moa-2.jpeg",
-      "assets/moa-3.jpg" 
+      "assets/moa-3.jpg"
     ]
   }
 ];
@@ -208,6 +208,13 @@ const DEFAULT_ORIGIN = {
   lng: 121.0851
 };
 
+const PHILIPPINES_BOUNDS = [
+  [4.2, 115.5], 
+  [21.5, 127.5]
+];
+
+const MIN_MAP_ZOOM = 6;
+
 const state = {
   map: null,
   activeTileLayer: null,
@@ -223,17 +230,20 @@ const state = {
   measuring: false,
   pickingOrigin: false,
   activeCategory: "all",
+  sortBy: "distance",
   searchQuery: "",
+  searchHits: [],
+  searchIndex: -1,
   selectedDestId: null,
   origin: { ...DEFAULT_ORIGIN },
   routeMode: "drive",
   activeRoute: null,
-  tripStops: ["intramuros", "baywalk", "moa"],
+  tripStops: loadTripStops(),
   savedIds: loadSavedIds(),
   lightbox: { destId: null, index: 0 },
   nav: {
     active: false,
-    mode: "live", // "live" (real GPS) or "demo" (simulated animation)
+    mode: "live",
     paused: false,
     follow: true,
     voice: true,
@@ -254,6 +264,10 @@ const state = {
     cumDist: []
   }
 };
+
+function isMobile() {
+  return window.matchMedia("(max-width: 900px)").matches;
+}
 
 function encodeSvg(svg) {
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
@@ -374,7 +388,8 @@ function getDestById(id) {
 function loadSavedIds() {
   try {
     const raw = localStorage.getItem("imm_saved");
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(id => DESTINATIONS.some(d => d.id === id)) : [];
   } catch {
     return [];
   }
@@ -386,13 +401,39 @@ function saveIds() {
   } catch {}
 }
 
+function loadTripStops() {
+  try {
+    const raw = localStorage.getItem("imm_trip");
+    if (!raw) return ["intramuros", "baywalk", "moa"];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(id => DESTINATIONS.some(d => d.id === id)) : ["intramuros", "baywalk", "moa"];
+  } catch {
+    return ["intramuros", "baywalk", "moa"];
+  }
+}
+
+function saveTripStops() {
+  try {
+    localStorage.setItem("imm_trip", JSON.stringify(state.tripStops));
+  } catch {}
+}
+
+function updateBadges() {
+  const tripBadge = document.getElementById("trip-badge");
+  const savedBadge = document.getElementById("saved-badge");
+  tripBadge.textContent = state.tripStops.length || "";
+  tripBadge.classList.toggle("visible", state.tripStops.length > 0);
+  savedBadge.textContent = state.savedIds.length || "";
+  savedBadge.classList.toggle("visible", state.savedIds.length > 0);
+}
+
 function showToast(msg) {
   const wrap = document.getElementById("toast-container");
   const el = document.createElement("div");
   el.className = "toast";
   el.textContent = msg;
   wrap.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), 3000);
 }
 
 function haversineKm(lat1, lng1, lat2, lng2) {
@@ -441,21 +482,71 @@ function speedForMode(mode) {
   return map[mode] || 26;
 }
 
+function openMobileSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  const btn = document.getElementById("btn-mobile-sidebar");
+  sidebar.classList.add("open");
+  backdrop.classList.add("open");
+  backdrop.setAttribute("aria-hidden", "false");
+  btn.setAttribute("aria-expanded", "true");
+}
+
+function closeMobileSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  const btn = document.getElementById("btn-mobile-sidebar");
+  sidebar.classList.remove("open");
+  backdrop.classList.remove("open");
+  backdrop.setAttribute("aria-hidden", "true");
+  btn.setAttribute("aria-expanded", "false");
+}
+
+function toggleMobileSidebar() {
+  if (document.getElementById("sidebar").classList.contains("open")) {
+    closeMobileSidebar();
+  } else {
+    openMobileSidebar();
+  }
+}
+
+function toggleDesktopSidebar() {
+  const ws = document.getElementById("workspace");
+  const collapsed = ws.classList.toggle("sidebar-collapsed");
+  const btn = document.getElementById("btn-desktop-sidebar");
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  setTimeout(() => {
+    if (state.map) state.map.invalidateSize();
+  }, 270);
+}
+
+function invalidateMapSoon() {
+  if (!state.map) return;
+  requestAnimationFrame(() => state.map.invalidateSize());
+}
+
 function initSplash() {
+  const splash = document.getElementById("splash-screen");
   const logoFallback = makeLogoFallback();
   bindImage(document.getElementById("splash-bg"), APP_ASSETS.bg, makeBgFallback());
   bindImage(document.getElementById("splash-logo"), APP_ASSETS.logo, logoFallback);
   bindImage(document.getElementById("nav-logo"), APP_ASSETS.logo, logoFallback);
-  setTimeout(() => {
-    document.getElementById("splash-screen").classList.add("hidden");
-  }, 1700);
+
+  const dismiss = () => splash.classList.add("hidden");
+  splash.addEventListener("click", dismiss, { once: true });
+  setTimeout(dismiss, 1200);
 }
 
 function initMap() {
   state.map = L.map("map", {
     zoomControl: false,
     center: [14.575, 121.028],
-    zoom: 11
+    zoom: 11,
+    minZoom: MIN_MAP_ZOOM,
+    maxZoom: 20,
+    maxBounds: PHILIPPINES_BOUNDS,
+    maxBoundsViscosity: 1.0,
+    worldCopyJump: false
   });
 
   setTileLayer("voyager");
@@ -499,6 +590,7 @@ function initMap() {
       updateOriginMarker();
       renderDestinations();
       showToast("Start point updated");
+      if (isMobile()) openMobileSidebar();
     }
   });
 
@@ -508,29 +600,64 @@ function initMap() {
       document.getElementById("nav-recenter-btn").classList.remove("active");
     }
   });
+
+  if ("ResizeObserver" in window) {
+    const ro = new ResizeObserver(() => invalidateMapSoon());
+    ro.observe(document.getElementById("map"));
+  }
+  window.addEventListener("resize", () => {
+    invalidateMapSoon();
+    if (!isMobile()) {
+      const backdrop = document.getElementById("sidebar-backdrop");
+      backdrop.classList.remove("open");
+      backdrop.setAttribute("aria-hidden", "true");
+    }
+  });
 }
 
 function setTileLayer(key) {
   const cfg = TILE_LAYERS[key];
   if (!cfg) return;
   if (state.activeTileLayer) state.map.removeLayer(state.activeTileLayer);
-  state.activeTileLayer = L.tileLayer(cfg.url, cfg.options).addTo(state.map);
+  state.activeTileLayer = L.tileLayer(cfg.url, {
+    ...cfg.options,
+    noWrap: true
+  }).addTo(state.map);
+
+  const layerMaxZoom = cfg.options.maxZoom || 20;
+  state.map.setMaxZoom(layerMaxZoom);
+  if (state.map.getZoom() > layerMaxZoom) {
+    state.map.setZoom(layerMaxZoom);
+  }
+
   document.querySelectorAll(".layer-opt").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.layer === key);
+    const active = btn.dataset.layer === key;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-checked", String(active));
   });
+}
+
+function getSelectedOrigin() {
+  const originSel = document.getElementById("origin-select");
+  if (originSel && originSel.value && originSel.value !== "custom") {
+    const d = getDestById(originSel.value);
+    if (d) return { label: d.name, lat: d.lat, lng: d.lng };
+  }
+  return state.origin;
 }
 
 function updateOriginMarker() {
   if (state.originMarker) state.map.removeLayer(state.originMarker);
+  const pt = getSelectedOrigin();
   const icon = L.divIcon({
     className: "pin-icon-wrap",
     html: `<div class="origin-dot"></div>`,
     iconSize: [18, 18],
     iconAnchor: [9, 9]
   });
-  state.originMarker = L.marker([state.origin.lat, state.origin.lng], { icon })
+  state.originMarker = L.marker([pt.lat, pt.lng], { icon })
     .addTo(state.map)
-    .bindTooltip(state.origin.label, {
+    .bindTooltip(pt.label, {
       direction: "top",
       offset: [0, -12],
       className: "pin-tooltip"
@@ -593,8 +720,11 @@ function setCategoryFilter(catKey) {
 
 function renderDestinations() {
   const list = document.getElementById("dest-list");
+  const countEl = document.getElementById("places-count");
   list.innerHTML = "";
   const q = state.searchQuery.trim().toLowerCase();
+  const origin = getSelectedOrigin();
+
   const filtered = DESTINATIONS.filter(d => {
     const catOk = state.activeCategory === "all" || d.category === state.activeCategory;
     const qOk =
@@ -605,8 +735,32 @@ function renderDestinations() {
     return catOk && qOk;
   });
 
+  filtered.sort((a, b) => {
+    if (state.sortBy === "rating") return b.rating - a.rating;
+    if (state.sortBy === "name") return a.name.localeCompare(b.name);
+    const da = haversineKm(origin.lat, origin.lng, a.lat, a.lng);
+    const db = haversineKm(origin.lat, origin.lng, b.lat, b.lng);
+    return da - db;
+  });
+
+  countEl.textContent = `${filtered.length} ${filtered.length === 1 ? "place" : "places"}`;
+
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state">No matching places</div>`;
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = `<span>No matching places</span>`;
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "btn-outline btn-sm";
+    resetBtn.textContent = "Reset Filters";
+    resetBtn.addEventListener("click", () => {
+      document.getElementById("search-input").value = "";
+      state.searchQuery = "";
+      document.getElementById("search-clear").classList.remove("visible");
+      setCategoryFilter("all");
+    });
+    empty.appendChild(resetBtn);
+    list.appendChild(empty);
     return;
   }
 
@@ -628,7 +782,8 @@ function buildDestCard(dest) {
   const card = document.createElement("div");
   card.className = "dest-card" + (state.selectedDestId === dest.id ? " active" : "");
   const cat = CATEGORIES[dest.category];
-  const dist = haversineKm(state.origin.lat, state.origin.lng, dest.lat, dest.lng);
+  const origin = getSelectedOrigin();
+  const dist = haversineKm(origin.lat, origin.lng, dest.lat, dest.lng);
   const isSaved = state.savedIds.includes(dest.id);
 
   card.innerHTML = `
@@ -684,6 +839,7 @@ function selectDestination(id, openDrawer = false) {
   if (!state.map.hasLayer(state.markers[id])) {
     setCategoryFilter("all");
   }
+  if (isMobile()) closeMobileSidebar();
   state.map.flyTo([dest.lat, dest.lng], Math.max(state.map.getZoom(), 14), { duration: 0.7 });
   if (openDrawer) openDetailDrawer(id);
 }
@@ -731,13 +887,20 @@ function openDetailDrawer(id) {
     .map(n => `<div class="nearby-item"><span>${n.name}</span><span class="nearby-dist">${n.dist}</span></div>`)
     .join("");
 
-  document.getElementById("detail-drawer").classList.add("open");
-  document.getElementById("detail-drawer").setAttribute("aria-hidden", "false");
+  const drawer = document.getElementById("detail-drawer");
+  drawer.style.transform = "";
+  drawer.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  document.getElementById("map-stage").classList.add("drawer-open");
+  document.querySelector(".detail-body")?.scrollTo(0, 0);
 }
 
 function closeDetailDrawer() {
-  document.getElementById("detail-drawer").classList.remove("open");
-  document.getElementById("detail-drawer").setAttribute("aria-hidden", "true");
+  const drawer = document.getElementById("detail-drawer");
+  drawer.style.transform = "";
+  drawer.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+  document.getElementById("map-stage").classList.remove("drawer-open");
 }
 
 function openLightbox(destId, startIndex) {
@@ -779,6 +942,7 @@ function toggleSave(id) {
     showToast("Saved place");
   }
   saveIds();
+  updateBadges();
   renderDestinations();
   renderSaved();
   if (state.selectedDestId === id) {
@@ -788,17 +952,27 @@ function toggleSave(id) {
 
 function switchTab(tabName) {
   document.querySelectorAll(".tab-btn").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.tab === tabName);
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
   });
   document.querySelectorAll(".panel").forEach(panel => {
     panel.classList.toggle("active", panel.id === `panel-${tabName}`);
   });
-  document.getElementById("sidebar").classList.add("open");
+  if (isMobile()) {
+    openMobileSidebar();
+  } else {
+    const ws = document.getElementById("workspace");
+    if (ws.classList.contains("sidebar-collapsed")) {
+      toggleDesktopSidebar();
+    }
+  }
 }
 
 function populateSelects() {
   const originSel = document.getElementById("origin-select");
   const destSel = document.getElementById("dest-select");
+  const prevOrigin = originSel.value || "custom";
   const prevDest = destSel.value || DESTINATIONS[3].id;
 
   originSel.innerHTML = "";
@@ -813,7 +987,7 @@ function populateSelects() {
     o.textContent = d.name;
     originSel.appendChild(o);
   });
-  originSel.value = "custom";
+  originSel.value = prevOrigin === "custom" || getDestById(prevOrigin) ? prevOrigin : "custom";
 
   destSel.innerHTML = "";
   DESTINATIONS.forEach(d => {
@@ -956,6 +1130,14 @@ function clearRouteLayer() {
   }
 }
 
+function clearActiveRoute() {
+  stopNavigation(false);
+  clearRouteLayer();
+  state.activeRoute = null;
+  document.getElementById("route-summary").classList.add("hidden");
+  document.getElementById("steps-list").innerHTML = "";
+}
+
 function clearTripLayer() {
   if (state.tripLayer) {
     state.map.removeLayer(state.tripLayer);
@@ -977,6 +1159,22 @@ function drawRouteOnMap(coords, mode, shouldFit = true) {
   if (shouldFit) {
     state.map.fitBounds(group.getBounds(), { padding: [56, 56] });
   }
+}
+
+function drawTripDots() {
+  state.tripDots.forEach(m => state.map.removeLayer(m));
+  state.tripDots = [];
+  state.tripStops.forEach((id, i) => {
+    const d = getDestById(id);
+    if (!d) return;
+    const icon = L.divIcon({
+      className: "pin-icon-wrap",
+      html: `<div class="waypoint-dot">${i + 1}</div>`,
+      iconSize: [24, 24],
+      iconAnchor: [12, 12]
+    });
+    state.tripDots.push(L.marker([d.lat, d.lng], { icon, zIndexOffset: 600 }).addTo(state.map));
+  });
 }
 
 function computeCumDist(coords) {
@@ -1047,25 +1245,23 @@ function findNearestRouteProgress(lat, lng, coords, cumDist) {
 }
 
 async function calculateRoute() {
-  const originVal = document.getElementById("origin-select").value;
   const destId = document.getElementById("dest-select").value;
   const dest = getDestById(destId);
   if (!dest) return;
 
-  let startPt = state.origin;
-  if (originVal !== "custom") {
-    const d = getDestById(originVal);
-    if (d) startPt = { label: d.name, lat: d.lat, lng: d.lng };
-  }
+  const startPt = getSelectedOrigin();
 
   if (haversineKm(startPt.lat, startPt.lng, dest.lat, dest.lng) < 0.08) {
     showToast("Pick a different start or destination");
     return;
   }
 
-  document.getElementById("route-calc-btn").textContent = "Routing...";
+  const calcBtn = document.getElementById("route-calc-btn");
+  calcBtn.textContent = "Routing...";
+  calcBtn.disabled = true;
   const route = await fetchRoute([startPt, { label: dest.name, lat: dest.lat, lng: dest.lng }], state.routeMode);
-  document.getElementById("route-calc-btn").textContent = "Get Route";
+  calcBtn.textContent = "Get Route";
+  calcBtn.disabled = false;
 
   state.activeRoute = { ...route, mode: state.routeMode, destName: dest.name, isTrip: false };
   drawRouteOnMap(route.coords, state.routeMode, true);
@@ -1100,6 +1296,7 @@ function renderSteps(steps) {
       </span>
     `;
     btn.addEventListener("click", () => {
+      if (isMobile()) closeMobileSidebar();
       state.map.flyTo(step.latlng, 16, { duration: 0.5 });
       document.querySelectorAll(".step-item").forEach(el => el.classList.remove("active"));
       btn.classList.add("active");
@@ -1176,8 +1373,9 @@ function startNavigation(routeOverride = null, modeOverride = "live") {
   stopNavigation(false);
   state.activeRoute = route;
   drawRouteOnMap(route.coords, route.mode || "drive", true);
+  if (route.isTrip) drawTripDots();
   closeDetailDrawer();
-  document.getElementById("sidebar").classList.remove("open");
+  closeMobileSidebar();
 
   const cumDist = computeCumDist(route.coords);
   const init = interpolateAlongRoute(route.coords, cumDist, 0);
@@ -1206,6 +1404,7 @@ function startNavigation(routeOverride = null, modeOverride = "live") {
   };
 
   document.getElementById("nav-hud").classList.add("open");
+  document.getElementById("map-stage").classList.add("nav-active");
   document.getElementById("nav-recenter-btn").classList.add("active");
   state.navMarker = L.marker(init.pos, { icon: buildNavMarkerIcon(init.heading), zIndexOffset: 1000 }).addTo(state.map);
 
@@ -1448,6 +1647,7 @@ function stopNavigation(notify = true) {
     state.navMarker = null;
   }
   document.getElementById("nav-hud").classList.remove("open");
+  document.getElementById("map-stage").classList.remove("nav-active");
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   if (notify) showToast("Navigation ended");
 }
@@ -1458,6 +1658,8 @@ function addToTrip(id) {
     return;
   }
   state.tripStops.push(id);
+  saveTripStops();
+  updateBadges();
   renderTrip();
   showToast("Added to trip");
 }
@@ -1478,7 +1680,7 @@ function renderTrip() {
     if (!dest) return;
     if (i > 0) {
       const prev = getDestById(state.tripStops[i - 1]);
-      totalKm += haversineKm(prev.lat, prev.lng, dest.lat, dest.lng) * 1.24;
+      if (prev) totalKm += haversineKm(prev.lat, prev.lng, dest.lat, dest.lng) * 1.24;
     }
     const row = document.createElement("div");
     row.className = "trip-item";
@@ -1486,23 +1688,27 @@ function renderTrip() {
       <span class="trip-num">${i + 1}</span>
       <span class="trip-name">${dest.name}</span>
       <div class="trip-controls">
-        <button class="trip-btn" type="button" data-act="up">&uarr;</button>
-        <button class="trip-btn" type="button" data-act="down">&darr;</button>
-        <button class="trip-btn" type="button" data-act="del">&times;</button>
+        <button class="trip-btn" type="button" data-act="up" aria-label="Move up" ${i === 0 ? "disabled" : ""}>&uarr;</button>
+        <button class="trip-btn" type="button" data-act="down" aria-label="Move down" ${i === state.tripStops.length - 1 ? "disabled" : ""}>&darr;</button>
+        <button class="trip-btn" type="button" data-act="del" aria-label="Remove">&times;</button>
       </div>
     `;
     row.querySelector('[data-act="up"]').addEventListener("click", () => {
       if (i === 0) return;
       [state.tripStops[i - 1], state.tripStops[i]] = [state.tripStops[i], state.tripStops[i - 1]];
+      saveTripStops();
       renderTrip();
     });
     row.querySelector('[data-act="down"]').addEventListener("click", () => {
       if (i === state.tripStops.length - 1) return;
       [state.tripStops[i + 1], state.tripStops[i]] = [state.tripStops[i], state.tripStops[i + 1]];
+      saveTripStops();
       renderTrip();
     });
     row.querySelector('[data-act="del"]').addEventListener("click", () => {
       state.tripStops.splice(i, 1);
+      saveTripStops();
+      updateBadges();
       renderTrip();
     });
     list.appendChild(row);
@@ -1534,6 +1740,7 @@ function optimizeTrip() {
     ordered.push(remaining.splice(bestIdx, 1)[0]);
   }
   state.tripStops = ordered;
+  saveTripStops();
   renderTrip();
   showToast("Trip order optimized");
 }
@@ -1543,10 +1750,14 @@ async function buildAndShowTrip(launchNav = false) {
     showToast("Add at least 2 stops");
     return;
   }
-  const waypoints = state.tripStops.map(id => {
-    const d = getDestById(id);
-    return { label: d.name, lat: d.lat, lng: d.lng };
-  });
+  const waypoints = state.tripStops
+    .map(id => getDestById(id))
+    .filter(Boolean)
+    .map(d => ({ label: d.name, lat: d.lat, lng: d.lng }));
+  if (waypoints.length < 2) {
+    showToast("Add at least 2 stops");
+    return;
+  }
   const route = await fetchRoute(waypoints, "drive");
   clearRouteLayer();
   clearTripLayer();
@@ -1556,18 +1767,9 @@ async function buildAndShowTrip(launchNav = false) {
   L.polyline(route.coords, { color: "#CE1126", weight: 5, opacity: 0.95, dashArray: "8 6" }).addTo(group);
   group.addTo(state.map);
   state.tripLayer = group;
+  drawTripDots();
 
-  state.tripStops.forEach((id, i) => {
-    const d = getDestById(id);
-    const icon = L.divIcon({
-      className: "pin-icon-wrap",
-      html: `<div class="waypoint-dot">${i + 1}</div>`,
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-    state.tripDots.push(L.marker([d.lat, d.lng], { icon, zIndexOffset: 600 }).addTo(state.map));
-  });
-
+  if (isMobile()) closeMobileSidebar();
   state.map.fitBounds(group.getBounds(), { padding: [56, 56] });
   document.getElementById("trip-total-dist").textContent = formatDist(route.distKm);
   document.getElementById("trip-total-eta").textContent = formatDur(route.durMin);
@@ -1580,10 +1782,15 @@ async function buildAndShowTrip(launchNav = false) {
 
 function toggleMeasureMode() {
   state.measuring = !state.measuring;
-  if (state.measuring) setPickMode(false);
-  document.getElementById("btn-measure").classList.toggle("active", state.measuring);
+  if (state.measuring) {
+    setPickMode(false);
+    if (isMobile()) closeMobileSidebar();
+  }
+  const btn = document.getElementById("btn-measure");
+  btn.classList.toggle("active", state.measuring);
+  btn.setAttribute("aria-pressed", String(state.measuring));
   document.getElementById("measure-hud").classList.toggle("hidden", !state.measuring);
-  document.querySelector(".map-stage").classList.toggle("measuring", state.measuring);
+  document.getElementById("map-stage").classList.toggle("measuring", state.measuring);
   if (!state.measuring) clearMeasure();
 }
 
@@ -1642,7 +1849,8 @@ function setPickMode(on) {
   state.pickingOrigin = on;
   document.getElementById("origin-pick-btn").classList.toggle("active", on);
   document.getElementById("pick-hud").classList.toggle("hidden", !on);
-  document.querySelector(".map-stage").classList.toggle("picking", on);
+  document.getElementById("map-stage").classList.toggle("picking", on);
+  if (on && isMobile()) closeMobileSidebar();
 }
 
 function locateUser() {
@@ -1658,6 +1866,7 @@ function locateUser() {
         lng: pos.coords.longitude
       };
       populateSelects();
+      document.getElementById("origin-select").value = "custom";
       updateOriginMarker();
       renderDestinations();
       state.map.flyTo([state.origin.lat, state.origin.lng], 15, { duration: 0.7 });
@@ -1672,11 +1881,28 @@ function locateUser() {
       }
       state.origin = { ...DEFAULT_ORIGIN };
       populateSelects();
+      document.getElementById("origin-select").value = "custom";
       updateOriginMarker();
       state.map.flyTo([state.origin.lat, state.origin.lng], 12, { duration: 0.6 });
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
+}
+
+function closeSearchResults() {
+  const box = document.getElementById("search-results");
+  box.classList.remove("open");
+  state.searchIndex = -1;
+  document.querySelector(".search-wrap").setAttribute("aria-expanded", "false");
+}
+
+function updateSearchHighlight() {
+  const items = document.querySelectorAll("#search-results .search-result-item[data-dest-id]");
+  items.forEach((el, i) => {
+    const active = i === state.searchIndex;
+    el.classList.toggle("highlighted", active);
+    if (active) el.scrollIntoView({ block: "nearest" });
+  });
 }
 
 function handleSearchInput(val) {
@@ -1687,30 +1913,41 @@ function handleSearchInput(val) {
   const box = document.getElementById("search-results");
   const q = val.trim().toLowerCase();
   if (!q) {
-    box.classList.remove("open");
+    state.searchHits = [];
+    closeSearchResults();
     box.innerHTML = "";
     return;
   }
   const hits = DESTINATIONS.filter(
-    d => d.name.toLowerCase().includes(q) || d.city.toLowerCase().includes(q)
+    d =>
+      d.name.toLowerCase().includes(q) ||
+      d.city.toLowerCase().includes(q) ||
+      d.tags.some(t => t.toLowerCase().includes(q))
   );
+  state.searchHits = hits;
+  state.searchIndex = hits.length ? 0 : -1;
+
   if (!hits.length) {
     box.innerHTML = `<div class="search-result-item"><span class="search-res-city">No matches</span></div>`;
   } else {
     box.innerHTML = "";
-    hits.forEach(d => {
+    hits.forEach((d, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "search-result-item";
+      btn.setAttribute("role", "option");
+      btn.dataset.destId = d.id;
+      btn.className = "search-result-item" + (idx === 0 ? " highlighted" : "");
       btn.innerHTML = `<span class="search-res-name">${d.name}</span><span class="search-res-city">${d.city}</span>`;
       btn.addEventListener("click", () => {
-        box.classList.remove("open");
+        closeSearchResults();
+        document.getElementById("search-input").blur();
         selectDestination(d.id, true);
       });
       box.appendChild(btn);
     });
   }
   box.classList.add("open");
+  document.querySelector(".search-wrap").setAttribute("aria-expanded", "true");
 }
 
 function resetView() {
@@ -1718,30 +1955,139 @@ function resetView() {
   state.map.flyTo([14.575, 121.028], 11, { duration: 0.6 });
 }
 
+function initDrawerSwipe() {
+  const drawer = document.getElementById("detail-drawer");
+  const handle = document.getElementById("drawer-handle");
+  let startY = 0;
+  let currentY = 0;
+  let dragging = false;
+
+  const onStart = e => {
+    if (!isMobile() || !drawer.classList.contains("open")) return;
+    dragging = true;
+    startY = e.touches[0].clientY;
+    currentY = startY;
+    drawer.style.transition = "none";
+  };
+
+  const onMove = e => {
+    if (!dragging) return;
+    currentY = e.touches[0].clientY;
+    const dy = Math.max(0, currentY - startY);
+    drawer.style.transform = `translateY(${dy}px)`;
+  };
+
+  const onEnd = () => {
+    if (!dragging) return;
+    dragging = false;
+    drawer.style.transition = "";
+    const dy = currentY - startY;
+    if (dy > 90) {
+      closeDetailDrawer();
+    } else {
+      drawer.style.transform = "";
+    }
+  };
+
+  handle.addEventListener("touchstart", onStart, { passive: true });
+  handle.addEventListener("touchmove", onMove, { passive: true });
+  handle.addEventListener("touchend", onEnd);
+}
+
+function initLightboxSwipe() {
+  const lb = document.getElementById("lightbox");
+  let startX = 0;
+  let startY = 0;
+
+  lb.addEventListener("touchstart", e => {
+    if (!lb.classList.contains("open") || e.touches.length !== 1) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+
+  lb.addEventListener("touchend", e => {
+    if (!lb.classList.contains("open") || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - startX;
+    const dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      navigateLightbox(dx < 0 ? 1 : -1);
+    }
+  }, { passive: true });
+}
+
 function bindEvents() {
   document.getElementById("btn-logo-home").addEventListener("click", resetView);
   document.getElementById("btn-locate").addEventListener("click", locateUser);
   document.getElementById("btn-measure").addEventListener("click", toggleMeasureMode);
-  document.getElementById("btn-mobile-sidebar").addEventListener("click", () => {
-    document.getElementById("sidebar").classList.toggle("open");
+  document.getElementById("btn-desktop-sidebar").addEventListener("click", toggleDesktopSidebar);
+  document.getElementById("btn-mobile-sidebar").addEventListener("click", toggleMobileSidebar);
+  document.getElementById("btn-sidebar-close").addEventListener("click", closeMobileSidebar);
+  document.getElementById("sidebar-backdrop").addEventListener("click", closeMobileSidebar);
+
+  document.getElementById("btn-legend-toggle").addEventListener("click", () => {
+    const wrap = document.getElementById("legend-wrap");
+    const open = wrap.classList.toggle("open");
+    document.getElementById("btn-legend-toggle").setAttribute("aria-expanded", String(open));
   });
 
-  document.getElementById("search-input").addEventListener("input", e => handleSearchInput(e.target.value));
-  document.getElementById("search-clear").addEventListener("click", () => {
-    document.getElementById("search-input").value = "";
-    handleSearchInput("");
+  const searchInput = document.getElementById("search-input");
+  searchInput.addEventListener("input", e => handleSearchInput(e.target.value));
+  searchInput.addEventListener("focus", () => {
+    if (searchInput.value.trim()) handleSearchInput(searchInput.value);
   });
+  searchInput.addEventListener("keydown", e => {
+    if (!state.searchHits.length) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      state.searchIndex = (state.searchIndex + 1) % state.searchHits.length;
+      updateSearchHighlight();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      state.searchIndex = (state.searchIndex - 1 + state.searchHits.length) % state.searchHits.length;
+      updateSearchHighlight();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const target = state.searchHits[Math.max(0, state.searchIndex)];
+      if (target) {
+        closeSearchResults();
+        searchInput.blur();
+        selectDestination(target.id, true);
+      }
+    }
+  });
+
+  document.getElementById("search-clear").addEventListener("click", () => {
+    searchInput.value = "";
+    handleSearchInput("");
+    searchInput.focus();
+  });
+
+  document.getElementById("sort-select").addEventListener("change", e => {
+    state.sortBy = e.target.value;
+    renderDestinations();
+  });
+
   document.addEventListener("click", e => {
     if (!e.target.closest(".search-wrap")) {
-      document.getElementById("search-results").classList.remove("open");
+      closeSearchResults();
     }
     if (!e.target.closest("#layer-menu") && !e.target.closest("#btn-layer-toggle")) {
       document.getElementById("layer-menu").classList.remove("open");
+      document.getElementById("btn-layer-toggle").setAttribute("aria-expanded", "false");
+    }
+    if (!e.target.closest("#legend-wrap")) {
+      document.getElementById("legend-wrap").classList.remove("open");
+      document.getElementById("btn-legend-toggle").setAttribute("aria-expanded", "false");
     }
   });
 
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById("origin-select").addEventListener("change", () => {
+    updateOriginMarker();
+    renderDestinations();
   });
 
   document.getElementById("origin-gps-btn").addEventListener("click", locateUser);
@@ -1761,6 +2107,8 @@ function bindEvents() {
     const tmp = o.value;
     o.value = d.value;
     d.value = tmp;
+    updateOriginMarker();
+    renderDestinations();
   });
 
   document.querySelectorAll(".mode-btn").forEach(btn => {
@@ -1773,23 +2121,33 @@ function bindEvents() {
 
   document.getElementById("route-calc-btn").addEventListener("click", calculateRoute);
   document.getElementById("start-nav-btn").addEventListener("click", () => startNavigation(null, "live"));
+  document.getElementById("route-map-btn").addEventListener("click", closeMobileSidebar);
+  document.getElementById("route-clear-btn").addEventListener("click", () => {
+    clearActiveRoute();
+    showToast("Route cleared");
+  });
 
   document.getElementById("trip-opt-btn").addEventListener("click", optimizeTrip);
   document.getElementById("trip-show-btn").addEventListener("click", () => buildAndShowTrip(false));
   document.getElementById("trip-nav-btn").addEventListener("click", () => buildAndShowTrip(true));
   document.getElementById("trip-clear-btn").addEventListener("click", () => {
     state.tripStops = [];
+    saveTripStops();
+    updateBadges();
     clearTripLayer();
     renderTrip();
   });
 
   document.getElementById("btn-layer-toggle").addEventListener("click", () => {
-    document.getElementById("layer-menu").classList.toggle("open");
+    const menu = document.getElementById("layer-menu");
+    const open = menu.classList.toggle("open");
+    document.getElementById("btn-layer-toggle").setAttribute("aria-expanded", String(open));
   });
   document.querySelectorAll(".layer-opt").forEach(btn => {
     btn.addEventListener("click", () => {
       setTileLayer(btn.dataset.layer);
       document.getElementById("layer-menu").classList.remove("open");
+      document.getElementById("btn-layer-toggle").setAttribute("aria-expanded", "false");
     });
   });
   document.getElementById("btn-zoom-in").addEventListener("click", () => state.map.zoomIn());
@@ -1889,11 +2247,43 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", e => {
-    if (!document.getElementById("lightbox").classList.contains("open")) return;
-    if (e.key === "Escape") closeLightbox();
-    if (e.key === "ArrowLeft") navigateLightbox(-1);
-    if (e.key === "ArrowRight") navigateLightbox(1);
+    const tag = document.activeElement?.tagName;
+    const typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
+
+    if (e.key === "/" && !typing) {
+      e.preventDefault();
+      searchInput.focus();
+      return;
+    }
+
+    if (document.getElementById("lightbox").classList.contains("open")) {
+      if (e.key === "Escape") closeLightbox();
+      if (e.key === "ArrowLeft") navigateLightbox(-1);
+      if (e.key === "ArrowRight") navigateLightbox(1);
+      return;
+    }
+
+    if (e.key === "Escape") {
+      if (document.getElementById("search-results").classList.contains("open")) {
+        closeSearchResults();
+        searchInput.blur();
+      } else if (document.getElementById("layer-menu").classList.contains("open")) {
+        document.getElementById("layer-menu").classList.remove("open");
+        document.getElementById("btn-layer-toggle").setAttribute("aria-expanded", "false");
+      } else if (document.getElementById("detail-drawer").classList.contains("open")) {
+        closeDetailDrawer();
+      } else if (state.measuring) {
+        toggleMeasureMode();
+      } else if (state.pickingOrigin) {
+        setPickMode(false);
+      } else if (isMobile() && document.getElementById("sidebar").classList.contains("open")) {
+        closeMobileSidebar();
+      }
+    }
   });
+
+  initDrawerSwipe();
+  initLightboxSwipe();
 }
 
 function init() {
@@ -1905,6 +2295,7 @@ function init() {
   renderDestinations();
   renderTrip();
   renderSaved();
+  updateBadges();
   bindEvents();
 }
 
