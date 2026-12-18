@@ -6,8 +6,8 @@ const APP_ASSETS = {
 const CATEGORIES = {
   eco: { label: "Eco Park", color: "#0B7C59" },
   waterfront: { label: "Waterfront", color: "#0079A4" },
-  heritage: { label: "Heritage", color: "#C46D0D" },
-  city: { label: "City", color: "#234AB8" }
+  historical: { label: "Historical", color: "#C46D0D" },
+  mall: { label: "Mall", color: "#234AB8" }
 };
 
 const DESTINATIONS = [
@@ -93,7 +93,7 @@ const DESTINATIONS = [
     id: "intramuros",
     name: "Intramuros",
     city: "Manila City",
-    category: "heritage",
+    category: "historical",
     lat: 14.5896,
     lng: 120.9747,
     rating: 4.8,
@@ -145,7 +145,7 @@ const DESTINATIONS = [
     id: "moa",
     name: "SM Mall of Asia",
     city: "Pasay City",
-    category: "city",
+    category: "mall",
     lat: 14.5352,
     lng: 120.9822,
     rating: 4.7,
@@ -316,7 +316,7 @@ function bindImage(img, src, fallback) {
 function createPinSvg(category, width = 42, height = 52) {
   const fill = CATEGORIES[category].color;
   let glyph = "";
-  if (category === "heritage") {
+  if (category === "historical") {
     glyph = `
       <path d="M12.5 18.2L21 12.6L29.5 18.2Z" fill="#FFFFFF"/>
       <line x1="14.7" y1="20.4" x2="14.7" y2="25.6" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
@@ -331,7 +331,7 @@ function createPinSvg(category, width = 42, height = 52) {
       <path d="M12.2 20.8Q14.4 18.4 16.6 20.8T21 20.8T25.4 20.8T29.8 20.8" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
       <path d="M12.2 25.4Q14.4 23 16.6 25.4T21 25.4T25.4 25.4T29.8 25.4" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
     `;
-  } else if (category === "city") {
+  } else if (category === "mall") {
     glyph = `
       <rect x="13.5" y="17.8" width="6.4" height="10.2" rx="1" fill="#FFFFFF"/>
       <rect x="21.3" y="12.6" width="7" height="15.4" rx="1" fill="#FFFFFF"/>
@@ -1255,7 +1255,6 @@ function onLiveGpsUpdate(pos) {
   const route = state.activeRoute;
   if (!route || !route.coords.length) return;
 
-  // Use hardware heading when moving, otherwise compute direction from last GPS spot
   let useHeading = state.nav.lastHeading;
   if (Number.isFinite(heading) && (speed === null || speed === undefined || speed > 0.5)) {
     useHeading = heading;
@@ -1329,7 +1328,6 @@ function onLiveGpsUpdate(pos) {
   const { alongKm, offRouteKm } = findNearestRouteProgress(lat, lng, route.coords, state.nav.cumDist);
   state.nav.progressKm = alongKm;
 
-  // Auto-reroute single-destination routes when clearly off-route with good GPS accuracy
   if (
     !route.isTrip &&
     accurateEnough &&
